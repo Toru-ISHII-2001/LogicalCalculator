@@ -1,0 +1,98 @@
+<html lang="ja">
+<head>
+ <meta charset="utf-8">	
+</head>
+<body>
+<script>
+var formula ="¬(P∨Q)";
+var infix = splitFormula(formula);
+
+dispTruthTable();
+functionCountTermNumber();
+createTable();
+
+function dispTruthTable(){
+    var termCount = functionCountTermNumber();
+    alert(infix);
+    alert(termCount)
+}
+
+function splitFormula(formula){     //¬(true ∨ false)の場合、"¬", "(", true, "∨", false, ")"になる。infixも同様
+    var BoxOfSplitFormula = [];
+    formula = formula + " ";
+    var buffer ="";
+    for(let i = 0; i<formula.length; i++){
+        var bufferOfChar = formula.charAt(i);
+        if("∧∨→¬()（） 　".indexOf(bufferOfChar) != -1){
+            if (buffer === "true") {
+                BoxOfSplitFormula.push(true);
+            } else if (buffer === "false") {
+                BoxOfSplitFormula.push(false);
+            } else if (buffer !== "") {
+                BoxOfSplitFormula.push(buffer);
+            }
+            if (bufferOfChar.trim() !== "") BoxOfSplitFormula.push(bufferOfChar);
+            buffer="";
+        }else{
+            buffer = buffer + bufferOfChar;
+        }
+    }
+    if (buffer !== "") {
+        if (buffer === "true") BoxOfSplitFormula.push(true);
+        else if (buffer === "false") BoxOfSplitFormula.push(false);
+        else BoxOfSplitFormula.push(buffer);
+    }
+    return BoxOfSplitFormula;
+}
+
+function functionCountTermNumber(){     //例：¬(P∨Q)からA-Zまでの文字が何文字含まれるかをカウントする関数
+var countTermNumber = 0;
+if(formula.match(/[A-Z]+/g)){
+countTermNumber = formula.match(/[A-Z]+/g)
+
+    return countTermNumber.length;
+}
+}
+
+/*　countTermNumberが1のときには"TF"（TないしFが1回出力される）,
+ countTermNumberが2以上のときはTないしFが2×（項数-1）回出力されることになるか？
+*/
+
+/* 真理値表の列数は、最小で項数+1となる。
+
+*/
+
+function createTable() {
+    var numberOfTable = functionCountTermNumber(); // 項数を取得
+    if (numberOfTable !== 0) {
+        var mybody = document.getElementsByTagName("body")[0];
+        var mytable = document.createElement("table");
+        mybody.appendChild(mytable);
+
+        // 行ループ（2^n行）
+        for (var i = 0; i < 2 ** numberOfTable; i++) {
+            var mytr = document.createElement("tr");
+
+            // 列ループ（項数 + 1 列：変数 + 結果）
+            for (var k = 0; k < numberOfTable; k++) {
+                var mytd = document.createElement("td");
+                // i をビットシフトして真理値を取り出す
+                var val = ((i >> (numberOfTable - k - 1)) & 1) === 1 ? "T" : "F";
+                mytd.textContent = val;
+                mytr.appendChild(mytd);
+            }
+
+            // 最後の列（式の評価結果用。仮に空セルを置く）
+            var resultTd = document.createElement("td");
+            resultTd.textContent = ""; // 後で評価した値を入れる
+            mytr.appendChild(resultTd);
+
+            // 行をテーブルに追加
+            mytable.appendChild(mytr);
+        }
+    }
+}
+
+</script>
+</body>
+</html>
