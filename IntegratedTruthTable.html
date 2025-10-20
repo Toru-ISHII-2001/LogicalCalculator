@@ -1,0 +1,397 @@
+<html lang="ja">
+<head>
+ <meta charset="utf-8">	
+</head>
+<body>
+<div>Hello! LogicalCalculator! </div>
+
+<form id="textForm">
+<input id="inputForm"       
+/ ><br />
+<!-- モトモトはinputForm -->
+
+<button onclick="runConversion()">=</button>
+</form>
+
+
+  <h3>履歴：</h3>
+  <ul id="historyList"></ul>
+
+<script>
+
+let formula = ""; // runConversionの外で宣言
+let RPN = [];
+
+function runConversion(){
+formula =document.getElementById("inputForm").value;     //ここに論理式を入力する。
+
+var infix = splitFormula(formula);      //変数infixにsplitFormula(formula)を代入。¬(P∨Q)の場合、"¬", "(", "P", "∨", "Q", ")"になる。
+RPN =  makeRPN(infix);      //変数RPNにmakeRPN(infix)を代入。
+
+functionCountTermNumber();      //functionCountTermNumber関数を実行。
+createTable();      //createTable関数を実行。
+dispTruthTable();   //dispTruthTable関数を実行。
+handleDNFCNF(formula);
+}
+
+function dispTruthTable(){
+    var termCount = functionCountTermNumber();
+    var infix = splitFormula(formula);
+    alert(infix);
+    alert(termCount);
+    alert(calcRPN(formula));
+    alert(formula+" は "+RPN.join(" ")+" すなわち "+calcRPN(RPN));
+    alert("eliminationの結果は"+elimination(formula)+"です");
+    alert("doubleNegationの結果は"+doubleNegation(formula)+"です");
+    alert("deMorganの結果は"+deMorgan(formula)+"です");
+    alert("distriPropの結果は"+distriProp(formula)+"です");
+    alert("handleDNFCNFの結果は"+handleCNF(formula)+"です");
+}
+
+/*splitFormula関数は、formulaを引数にとり、トークン化された文字列を返す。
+¬(P∨Q)のときには、¬,(,P,∨,Q,)を返す。
+*/
+
+function splitFormula(formula){     //¬(true ∨ false)の場合、"¬", "(", true, "∨", false, ")"になる。infixも同様
+    var BoxOfSplitFormula = [];     //カラの配列BoxOfSplitFormulaを宣言。
+    formula = formula + " ";        //変数formulaに「formula_（スペース1文字）」を代入
+    var buffer ="";     //変数bufferをカラで初期化。
+    for(let i = 0; i<formula.length; i++){      /*繰り返し処理。
+        変数iを0で初期化し、iがformulaの長さ（¬(P∨Q)のとき、7）未満になるまで、iをインクリメントする。*/
+        var bufferOfChar = formula.charAt(i);   //変数bufferOfCharに、i番目にあるformulaの文字数を代入する。（i=0のとき、¬になる）
+        if("∧∨→¬()（） 　".indexOf(bufferOfChar) != -1){       /* ∧∨→¬()（） 　という文字列にbufferOfCharという文字が含まれるときの条件分岐*/
+            if (buffer === "true") {        //bufferが型も含めてtrueであるときの条件分岐。bufferがboolean型であるときにかぎる？
+                BoxOfSplitFormula.push(true);   //配列BoxOfSplitFormulaにtrueをプッシュする
+            } else if (buffer === "false") {        //bufferが型も含めてfalseであるときの条件分岐。bufferがboolean型であるときにかぎる？
+                BoxOfSplitFormula.push(false);  //配列BoxOfSplitFormulaにfalseをプッシュする。
+            } else if (buffer !== "") {     //bufferがカラでないとき（なにかあるとき）の条件分岐。
+                BoxOfSplitFormula.push(buffer);     //配列BoxOfSplitFormulaにbufferをプッシュする
+            }
+            if (bufferOfChar.trim() !== "") BoxOfSplitFormula.push(bufferOfChar);   /*bufferOfCharの前後から空白を取り除き、
+           その結果がカラでないときの条件分岐。BoxOfSplitFormulaにbufferOfCharをプッシュする。*/
+            buffer="";  //bufferをカラにする。
+        }else{      //それ以外の場合
+            buffer = buffer + bufferOfChar;     //bufferにbufferとbufferOfCharを結合したものを代入する。
+        }
+    }
+    if (buffer !== "") {        //bufferがカラでないときの条件分岐
+        if (buffer === "true") BoxOfSplitFormula.push(true);        //bufferが型も含めてtrueであるときには、BoxOfSplitFormulaにtrueをプッシュする。
+        else if (buffer === "false") BoxOfSplitFormula.push(false);      //bufferが型も含めてfalseであるときには、BoxOfSplitFormulaにfalseをプッシュする。
+        else BoxOfSplitFormula.push(buffer);    //それ以外の場合は、BoxOfSplitFormulaにbufferをプッシュする
+    }
+    return BoxOfSplitFormula;       //BoxOfSplitFormulaを返す
+}
+
+function makeRPN(infix){        //逆ポーランド記法の式をつくる関数。
+/* infixは¬(true ∨ false)の場合、"¬", "(", true, "∨", false, ")"になる。*/
+    var RPN = [];               //逆ポーランド記法の配列を空で作成。
+    binaryOpr(infix, RPN);      //binaryOpr関数を実行する。
+    return RPN;                 //逆ポーランド記法の配列を返す。
+}
+
+function binaryOpr(infix, RPN){     //二項演算子を取り扱う関数
+    negation(infix, RPN);           /*まず、一回目のnegation関数を実行する。一回目のnegation関数では、"¬"が取り除かれる。"("がinfix[0]になる。
+    一回目のnegation関数の再帰呼び出しのときには（まだ.push("¬")はされない）、一回目のfactor関数が実行される。"("が取り除かれる。trueがinfix[0]になる。
+    そのなかで、binaryOpr関数が呼び出される。negation関数が実行され、elseの結果factor関数が実行される。
+     elseの結果、配列RPNにinfix[0]すなわちtrueが格納される（RPN：true）。.shiftが実行されるため、infix[0]が"∨"になる（negation関数終了）。
+     while文に入り、bufferOfCharに"∨"が格納される。if文の条件を満たす。.shiftの結果、infix[0]から"∨"が取り除かれる。falseがinfix[0]になる。
+     negation関数が実行される。elseの結果、factor関数が実行され、これもelseであるため、配列RPNにfalseが格納される（RPN：true false）。
+     .shiftの結果、infix[0]は")"になる。
+     factor関数の実行が終了する。negation関数の実行も終了する。RPNにbufferOfChar、すなわち"∨"を格納する。（RPN：true false ∨）
+     while文の二回目のループに入る。bufferOfCharにinfix[0]として")"が格納されるが、if文の条件を満たさないため、ループを止める。ここまでが一回目のbinaryOpr関数の実行である。
+     factor関数に戻る。infix[0]が")"であるため、")"が取り除かれる。.shiftを実行するが、この時点でinfix[0]の配列は空になる。ここまでが一回目のfactor関数である。
+     negation関数で.push("¬")され、最終的に配列RPNに"¬"が格納される。*/
+    while(1){                       //以下、繰り返し処理を行う。
+        var bufferOfChar =infix[0];     //bufferOfCharに、infixの最初の要素を格納する。¬(true ∨ false)の場合、"∨"が格納される。
+        //繰り返し処理二回目。
+        if(bufferOfChar=="∧" || bufferOfChar=="∨" || bufferOfChar=="→" || bufferOfChar=="↑" ){    //演算子を増やす場合にはここにも追記すること。    //bufferOfCharが∧, ∨, →の場合には、以下を実行する。
+            infix.shift();      //infixから配列の最初の要素を取り除く。"∨"を取り除くということ。falseがinfix[0]になる。
+            negation(infix, RPN);       //negation関数を実行する。elseの結果、factor関数が実行される。
+            // elseの結果、逆ポーランド記法の配列RPNに、infixから配列の最初の要素を取り除き、値を格納する。
+        //今回の場合は、falseが格納される（イマ、"true false"の並びになっている）。infix[0]が")"になる（B）。
+            RPN.push(bufferOfChar);    //逆ポーランド記法の配列RPNに、bufferOfCharを格納する。今回の場合は、∨が格納される（C）
+            // (イマ、"true false ∨"の並びになっている)。
+        }else{      //それ以外の場合は、以下を実行する。
+            break;      //ループを止める。
+        }
+    }
+}
+
+function negation(infix, RPN){          //単項演算としての否定操作を取り扱う関数。
+    if(infix[0] == "¬"){                //infixの最初の文字が"¬"であるときには、以下を行う。¬(true ∨ false)の場合、ここにまずたどりつく。
+        infix.shift();         //②infixから配列の最初の要素を取り除く。"¬"を取り除くということ。¬(true ∨ false)の場合、"("がinfix[0]になる！
+        negation(infix, RPN);      // 関数の再帰呼び出し。結果としてfactor関数を呼び出す。
+        RPN.push("¬");         // 逆ポーランド記法の配列に"¬"を格納する（D）。
+    } else {                    //それ以外の場合は、以下を行う。
+        factor(infix, RPN);     //③factor関数を実行する。
+    }
+}
+
+function factor(infix, RPN){        //括弧の処理を取り扱う関数。
+    if(infix[0]=="("){      //④配列infixの最初の要素が"("であるときには、以下を実行する。
+        infix.shift();      // infixから配列の最初の要素を取り除く。
+        /* "("を取り除くということ。¬(true ∨ false)の場合、trueがinfix[0]になる。*/
+        binaryOpr(infix, RPN); //binaryOpr関数を実行する。
+        /*同関数のなかのnegation関数のなかで指定されているfactor関数を実行し、infixから配列の最初の要素を取り除く。
+        // すなわち、else以下が実行され、trueを取り除くということ。結果として逆ポーランド記法の配列にtrueを格納する(A)。
+         while(1)以下の処理に移行する。infix[0]は"∨"である。*/
+        if(infix[0]==")")infix.shift(); //配列infixの最初の要素が")"であるときには、infixから配列の最初の要素を取り除く。
+    }else{      //それ以外の場合は、以下を実行する。
+        RPN.push(infix.shift());    //⑤逆ポーランド記法の配列RPNに、infixから配列の最初の要素を取り除き、その要素の値を格納する。
+        /*今回の場合は、trueが格納される。¬(true ∨ false)の場合、"∨"がinfix[0]になる。*/
+    }
+}
+
+function calcRPN(formula) {     /*引数formulaを計算する関数。実際には引数RPNで計算される。
+    厳密には、引数RPNとして呼び出しているので、この関数内のformulaはすべてRPNとして扱われる。*/
+    //ウソだと思うならこれを実行してみよう！→ alert("なんてこったい、"+formula+"です");
+    const stack = [];           //まず空の配列stackを用意する
+    for (const token of formula) {      //formula/RPNからtokenを順番に取り出す繰り返し処理。
+        if (typeof token === "boolean") {       //tokenの型がboolean型である場合の条件分岐。
+            stack.push(token);      //配列stackにtokenをプッシュする。
+        } else {
+            switch (token) {        //変数tokenに応じて条件分岐する。
+		    case "¬":{      //tokenが"¬"の場合（否定の場合）               
+            const n = stack.pop();      //変数nにstackからポップした値を代入する。
+		    stack.push(lNot(n));        //stackにnを否定演算したものをプッシュする。
+		    break;      //ループを止める。
+            }
+            case "∧":{      //tokenが"∧"の場合（論理積の場合）
+            const b = stack.pop();      //変数b（右オペランド）にstackからポップした値を代入する。
+            const a = stack.pop();      //変数a（左オペランド）にstackからポップした値を代入する。
+            stack.push(lAnd(a, b));     //stackにa, bを論理積したものをプッシュする。
+            break;      //ループを止める。
+            }
+		    case "∨":{      //tokenが"∨"の場合（論理和の場合）
+            const b = stack.pop();
+            const a = stack.pop();            
+            stack.push(lOr(a, b));
+            break;
+            }
+            case "→":{      //tokenが"→"の場合（含意の場合）
+            const b = stack.pop();
+            const a = stack.pop();
+            stack.push(lImp(a, b));
+            break;
+            }
+            case "↑":{      //tokenが"↑"の場合（否定論理積の場合）
+            const b = stack.pop();
+            const a = stack.pop();
+            stack.push(lNand(a, b));
+            break;
+            }
+        }
+    }
+    }
+    return stack.pop();
+}
+
+
+//ココカラ論理演算
+function lNot(n){
+    return (!n);//否定の操作を処理する。本プログラムでは基本的に"¬"で出力される。
+}
+function lAnd(a, b) {
+    return a && b; // 論理積の操作を処理する。本プログラムでは基本的に"∧"で出力される。
+}
+function lOr(a, b){
+   return a || b; //論理和の操作を処理する。本プログラムでは基本的に"∨"で出力される。
+}
+function lImp(a, b) {
+    return (!a) || b; // 含意の操作を処理する。本プログラムでは基本的に"→"で出力される。
+}
+function lNand(a, b){
+    return (!(a && b));  //否定論理積の操作を処理する。本プログラムでは基本的に"↑"で出力される。
+}
+
+/*
+ココカラ真理値表関係
+*/
+
+
+function substituteVariables(RPN, values, vars) {
+    return RPN.map(token => {
+        if (typeof token === "string" && vars.includes(token)) {
+            return values[vars.indexOf(token)];
+        }
+        return token;
+    });
+}
+
+
+function functionCountTermNumber(){     //例：¬(P∨Q)からA-Zまでの文字が何文字含まれるかをカウントする関数
+var countTermNumber = 0;
+if(formula.match(/[A-Z]+/g)){
+countTermNumber = formula.match(/[A-Z]+/g)
+
+    return countTermNumber.length;
+}
+}
+
+/*　countTermNumberが1のときには"TF"（TないしFが1回出力される）,
+ countTermNumberが2以上のときはTないしFが2×（項数-1）回出力されることになるか？
+*/
+
+/* 真理値表の列数は、最小で項数+1となる。
+
+*/
+
+function createTable() {
+    // 重複を取り除く
+    var dispVars = [...new Set(formula.match(/[A-Z]+/g))]; 
+    var numberOfTable = dispVars.length; // 項数を取得
+    
+    if (numberOfTable !== 0) {
+        var mybody = document.getElementsByTagName("body")[0];
+        var mytable = document.createElement("table");
+        mytable.id = "table";
+        mybody.appendChild(mytable);
+
+        // ヘッダー行
+        var headerTr = document.createElement("tr");
+        for (var k = 0; k < numberOfTable; k++) {
+            var dispVarsTh = document.createElement("th");
+            dispVarsTh.textContent = dispVars[k];
+            headerTr.appendChild(dispVarsTh);
+        }
+
+        var dispResultValue = document.createElement("th");
+        dispResultValue.textContent = formula;
+        headerTr.appendChild(dispResultValue);
+        mytable.appendChild(headerTr);
+
+        // 行ループ（2^n行）
+        for (var i = 0; i < (2 ** numberOfTable); i++) {
+            var mytr = document.createElement("tr");
+            mytr.id = "rowOperand-" + i;
+            var values = [];
+
+            // 変数の真理値設定
+            for (var k = 0; k < numberOfTable; k++) {
+                var mytd = document.createElement("td");
+                var val = ((i >> (numberOfTable - k - 1)) & 1) === 1 ? false : true;
+                mytd.textContent = val;
+                mytr.appendChild(mytd);
+                values.push(val);
+            }
+
+            // 式の評価結果
+            var resultTd = document.createElement("td");
+            var resultValue = calcRPN(substituteVariables(RPN, values, dispVars));
+            resultTd.textContent = resultValue ? true : false;
+            mytr.appendChild(resultTd);
+
+            mytable.appendChild(mytr);
+        }
+    }
+}
+
+
+
+/*
+ココカラDNF・CNF関係
+*/
+function handleCNF(formula){
+    let prev;
+    do {
+        prev = formula;
+        formula = elimination(formula);
+        formula = doubleNegation(formula);
+        formula = deMorgan(formula);
+        formula = distriProp(formula);
+    } while (formula !== prev); // 変化がなくなるまで繰り返す
+    return formula;
+}
+
+
+function elimination(formula) {
+    while (formula.match(/→/)) {
+        // 含意除去：A→B を ¬A∨B に変換
+        formula = formula.replace(/([A-Z]|\([^()]+\))→([A-Z]|\([^()]+\))/g, "¬$1∨$2");
+    }
+    return formula;
+}
+
+function doubleNegation(formula) {
+    while (formula.match(/¬¬/)) {
+        formula = formula.replace(/¬¬([A-Z])/g, "$1");
+        formula = formula.replace(/¬¬\(/g, "("); // 括弧にも対応
+    }
+    return formula;
+}
+
+
+function deMorgan(formula) {
+  // ¬(A∧B) → ¬A∨¬B
+  formula = formula.replace(/¬\(([A-Z])∧([A-Z])\)/g, "¬$1∨¬$2");
+  // ¬(A∨B) → ¬A∧¬B
+  formula = formula.replace(/¬\(([A-Z])∨([A-Z])\)/g, "¬$1∧¬$2");
+
+  // 以下の2行が新規追加部分：
+  // ¬(A∨¬B) → ¬A∧B
+  formula = formula.replace(/¬\(([A-Z])∨¬([A-Z])\)/g, "¬$1∧$2");
+  // ¬(¬A∨B) → A∧¬B
+  formula = formula.replace(/¬\(¬([A-Z])∨([A-Z])\)/g, "$1∧¬$2");
+
+  formula = formula.replace(/¬\(([A-Z])∧¬([A-Z])\)/g, "¬$1∨$2");
+  formula = formula.replace(/¬\(¬([A-Z])∧([A-Z])\)/g, "$1∨¬$2");
+
+  return formula;
+}
+
+
+function distriProp(formula) {
+    let prev;
+    do {
+        prev = formula;
+        formula = formula
+            .replace(/([A-Z])∨\(([A-Z])∧([A-Z])\)/g, "($1∨$2)∧($1∨$3)")
+            .replace(/([A-Z])∧\(([A-Z])∨([A-Z])\)/g, "($1∧$2)∨($1∧$3)");
+    } while (formula !== prev);
+    return formula;
+}
+
+
+/*
+ココカラ履歴保存関係
+詳細はhttps://zenn.dev/as_atushi/articles/e46520d974c5d0も参照のこと。
+*/
+
+   function saveHistory(formula) {
+      const history = JSON.parse(localStorage.getItem("history") || "[]");
+      history.push(formula);
+      localStorage.setItem("history", JSON.stringify(history));
+    }
+
+    function loadHistory() {
+      return JSON.parse(localStorage.getItem("history") || "[]");
+    }
+
+    function renderHistory() {
+      const list = document.getElementById("historyList");
+      const history = loadHistory();
+      list.innerHTML = "";
+      history.forEach(item => {
+        const li = document.createElement("li");
+        li.textContent = item;
+        list.appendChild(li);
+      });
+    }
+
+    document.getElementById("textForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const text = document.getElementById("inputForm").value.trim();
+      if (text) {
+        saveHistory(text);
+        renderHistory();
+        document.getElementById("inputForm").value = "";
+      }
+    });
+
+    window.onload = renderHistory;
+
+
+
+</script>
+</body>
+</html>
